@@ -15,7 +15,7 @@
 ## 🛠 Tech Stack
 | 분류 | 기술 |
 | :--- | :--- |
-| **Framework** | **Next.js 14 (App Router)** |
+| **Framework** | **Next.js 16 (App Router)**, **React 19** |
 | **Language** | **TypeScript** |
 | **State** | **Zustand**, **TanStack Query (React Query)** |
 | **Backend** | **Supabase** (Auth, Database, Real-time) |
@@ -43,12 +43,43 @@
 ## 📂 Project Structure
 ```text
 src/
+ ├── proxy.ts              # 요청 단계 인증 체크 (Next.js 16 Proxy)
  ├── app/                  # Next.js App Router (Pages & Layouts)
  ├── components/           # 관심사 분리에 따른 컴포넌트 관리
- │    ├── common/          # 재사용 가능한 공통 UI
- │    ├── dashboard/       # 게시판 및 리스트 관련 컴포넌트
- │    └── kanban/          # 칸반 보드 및 드래그 앤 드롭 로직
- ├── store/                # Zustand (Modal, UI 상태 등 클라이언트 전역 상태)
+ │    ├── auth/            # 로그인·회원가입 폼
+ │    ├── dashboard/       # 게시판 및 상세 모달
+ │    ├── kanban/          # 칸반 카드
+ │    ├── layout/          # Header, Sidebar
+ │    └── providers/       # React Query Provider
+ ├── store/                # Zustand (Modal 등 클라이언트 전역 상태)
  ├── types/                # 공통 인터페이스 및 타입 정의 (Task, Post 등)
- ├── lib/                  # 외부 라이브러리 설정 (Supabase client 등)
- └── hooks/                # 데이터 페칭 및 공통 로직 커스텀 훅
+ ├── lib/                  # Supabase 브라우저 클라이언트
+ └── styles/               # 전역 스타일 (Tailwind CSS v4)
+
+<br/>
+
+## 🧯 Troubleshooting
+
+### 로그인했는데도 대시보드 접근이 막히던 문제
+- **Problem**: 서버에서 로그인 여부를 확인하는 미들웨어를 켜면, 로그인에 성공해도 `/dashboard` 접근 시 계속 `/login`으로 돌아감
+- **Cause**: 클라이언트는 `supabase-js`의 `createClient`를 사용해 세션을 **localStorage**에 저장하고 있었고, 서버(미들웨어)는 **쿠키**에서 세션을 찾고 있었음. 서로 다른 저장소를 보고 있어 서버는 항상 "비로그인"으로 판단
+- **Solution**
+  - 클라이언트를 `@supabase/ssr`의 `createBrowserClient`로 교체해 세션을 쿠키에 저장
+  - Next.js 16에서 `middleware`가 `proxy`로 이름이 바뀐 것에 맞춰 `src/proxy.ts`로 이전하고, 권장 방식인 `getAll`/`setAll` 쿠키 API로 수정
+  - 비로그인 사용자는 `/login?next=원래경로`로, 로그인한 사용자가 `/login`에 오면 `/dashboard`로 리다이렉트
+  - 더 이상 쓰지 않는 `@supabase/auth-helpers-nextjs` 의존성 제거
+
+<br/>
+
+## ▶️ 실행 방법
+
+```bash
+# .env.local
+NEXT_PUBLIC_SUPABASE_URL=your-project-url
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+```
+
+```bash
+npm install
+npm run dev
+```

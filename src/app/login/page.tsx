@@ -21,7 +21,7 @@ export default function LoginPage(){
         if(error) {
             alert("로그인 실패 😭 : " + error.message)
         }else{
-            router.push('/') // 로그인 성공 시 메인 대시보드로 이동
+            router.push('/dashboard') // 로그인 성공 시 대시보드로 이동
         }
     }
 
