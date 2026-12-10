@@ -4,9 +4,10 @@ import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { DndContext, closestCorners, DragEndEvent, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
-import { arrayMove, SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { arrayMove } from '@dnd-kit/sortable';
 import { toast } from 'react-hot-toast';
 import { SortTableTaskCard } from "@/components/kanban/TaskCard";
+import { KanbanColumn } from "@/components/kanban/KanbanColumn";
 import { Task } from "@/types/task";
 
 // ✅ 메인 페이지 컴포넌트
@@ -137,8 +138,8 @@ export default function KanbanPage () { // 컴포넌트 첫 글자는 대문자�
                 toast.success(`'${activeTask.content}' -> [${statusText}]`, {
                     icon: '🚀', // 이동할 때는 로켓 아이콘!
                 });
-            } else if (activeId !== overId) {
-                // 같은 컬럼 내에서 순서만 바뀌었을 때
+            } else if (newIndex !== oldIndex) {
+                // 같은 컬럼 내에서 순서만 바뀌었을 때 (컬럼 빈 곳에 다시 놓은 경우는 제외)
                 toast.success('순서가 변경되었습니다.', {
                     duration: 1000, // ✅ 이 토스트만 특별히 1초!
                     icon: '🔃', // 순서 변경 아이콘
@@ -146,10 +147,22 @@ export default function KanbanPage () { // 컴포넌트 첫 글자는 대문자�
             }
 
             // 3. Supabase 실제 데이터 업데이트
-            const { error } = await supabase
-                .from('tasks')
-                .update({ status: newStatus })
-                .eq('id', activeId);
+            // ✅ 바뀐 컬럼(원래 컬럼 + 옮긴 컬럼)의 순서를 0, 1, 2... 로 다시 매겨서 task_order에 저장
+            //    (status만 저장하면 새로고침 시 순서가 초기화됨)
+            const affectedCols = new Set<Task['status']>([activeTask.status, newStatus]);
+            const updates = [...affectedCols].flatMap((col) =>
+                updatedTasks
+                    .filter((t) => t.status === col)
+                    .map((t, index) =>
+                        supabase
+                            .from('tasks')
+                            .update(t.id === activeId ? { status: newStatus, task_order: index } : { task_order: index })
+                            .eq('id', t.id)
+                    )
+            );
+
+            const results = await Promise.all(updates);
+            const error = results.find((r) => r.error)?.error;
 
             if (error) {
                 toast.error('저장에 실패했습니다.');
@@ -223,30 +236,22 @@ export default function KanbanPage () { // 컴포넌트 첫 글자는 대문자�
                     {['todo', 'doing', 'done'].map((col)=>(
                         // 필터가 'all'이거나 현재 컬럼과 필터가 같을 때만 표시
                         (filter === 'all' || filter === col) && (
-                            <div key={col} className="bg-gray-50/50 rounded-3xl p-5 border border-dashed border-gray-200 min-h-[500px]">
-                                <h3 className="text-lg font-black text-gray-400 mb-4 px-2 uppercase tracking-widest">{col}</h3>
-                                
-                               {/* ✅ id={col} 을 추가해서 컬럼 자체를 드롭 영역으로 만듦 */}
-                                <SortableContext 
-                                    id={col} // 컬럼 ID
-                                    items={tasks.filter(t => t.status === col).map(t => t.id)} // id 배열만 추출
-                                    strategy={verticalListSortingStrategy}
-                                >
-                                    <div className="space-y-4 min-h-[100px]"> {/* ✅ 빈 칸이어도 잡히게 최소 높이 추가 */}
-                                        {filteredTasks.filter(t => t.status === col).map((task) => 
-                                        
-                                            <SortTableTaskCard 
-                                                key={task.id} 
-                                                task={task} 
-                                                onDelete={(id) => {
-                                                    if(confirm('정말 삭제하시겠습니까?')) deleteTask(id);
-                                                }}
-                                                onUpdate={(id, content) => updateTask({ id, content })}
-                                            />
-                                        )}
-                                    </div>
-                                </SortableContext> 
-                            </div>
+                            <KanbanColumn
+                                key={col}
+                                id={col as Task['status']}
+                                itemIds={tasks.filter(t => t.status === col).map(t => t.id)}
+                            >
+                                {filteredTasks.filter(t => t.status === col).map((task) => (
+                                    <SortTableTaskCard
+                                        key={task.id}
+                                        task={task}
+                                        onDelete={(id) => {
+                                            if(confirm('정말 삭제하시겠습니까?')) deleteTask(id);
+                                        }}
+                                        onUpdate={(id, content) => updateTask({ id, content })}
+                                    />
+                                ))}
+                            </KanbanColumn>
                         )
                     ))}
                 </div>
